@@ -1,218 +1,231 @@
 # Prowider: Lead Generation & Automatic Distribution
 
-Customers submit a service enquiry and the system assigns it to three providers under fixed
-allocation rules. Providers' leads and quotas appear on a live dashboard.
+Customers submit a service enquiry, and the system assigns it to exactly three providers under
+fixed allocation rules. Providers' leads and quotas update live on a common dashboard.
 
-**Live demo**
-
-- Frontend: `https://<your-frontend>.vercel.app`
-- Backend health: `https://<your-backend>.vercel.app/api/health`
-- API docs (Swagger): `https://<your-backend>.vercel.app/docs`
-
-The testing panel (`/test-tools`) needs the admin key, which is shared privately.
-
-| Page | Purpose |
+| | |
 |---|---|
-| `/` | Overview |
-| `/request-service` | Public enquiry form |
-| `/dashboard` | All 8 providers, auto-refreshing every 2.5 s |
-| `/test-tools` | Admin-protected testing panel |
+| **Live app** | https://prowider-parth.vercel.app |
+| **Backend API** | https://prowider-api-parth.vercel.app |
+| **Health check** | https://prowider-api-parth.vercel.app/api/health → `{"status":"ok"}` |
+| **Interactive API docs** | https://prowider-api-parth.vercel.app/docs |
+| **Repository** | https://github.com/ParthTiwari-Coder/prowider |
 
-**Stack:** Next.js (App Router, TypeScript, Tailwind CSS), FastAPI, SQLAlchemy, PostgreSQL (Neon).
+**Stack:** Next.js (App Router, TypeScript, Tailwind CSS) · FastAPI · SQLAlchemy · Neon PostgreSQL ·
+Vercel
 
-## Local setup
+> **Shared demo database.** Enquiries appear on the public dashboard, including name and mobile
+> number. Please use dummy data only.
 
-Requirements: Python 3.11 or 3.12, Node.js 20.9 or newer, and a PostgreSQL database (a free Neon
-project works).
+## Pages
 
-### Backend
+| Route | Purpose |
+|---|---|
+| [`/request-service`](https://prowider-parth.vercel.app/request-service) | Public enquiry form |
+| [`/dashboard`](https://prowider-parth.vercel.app/dashboard) | All 8 providers with quotas, leads, search, service filter and pagination; refreshes every 2.5 s |
+| [`/test-tools`](https://prowider-parth.vercel.app/test-tools) | Protected testing panel |
+
+The testing panel is locked behind `TEST_ADMIN_KEY`. **The live admin key is provided separately in
+the submission form.**
+
+## Quick evaluation walkthrough
+
+1. Unlock `/test-tools` and click **Reset Demo Data** for a clean start.
+2. Open `/dashboard` in one tab and `/request-service` in another. Submit a Service 1 enquiry:
+   Provider 1 and two of Providers 2–4 receive it without a page refresh.
+3. Submit the same mobile and service again (rejected), then the same mobile with Service 2
+   (accepted).
+4. In the testing panel, run **Generate 20 Simultaneous Leads** and check quotas and pending leads.
+5. Generate a lead with **Simulate email notification failure**, then **Retry Failed
+   Notifications**.
+6. Try the successful, failed, duplicate and invalid-signature webhook buttons.
+7. Deactivate Provider 1 and submit a Service 1 lead: it is saved as pending with a reason.
+   Reactivate the provider and click **Retry Pending Allocations**.
+
+## Local installation
+
+**Requirements:** Python 3.11 or 3.12, Node.js 20.9 or newer, and a PostgreSQL database.
+
+```bash
+git clone https://github.com/ParthTiwari-Coder/prowider.git
+cd prowider
+```
+
+### 1. Database
+
+Create a free [Neon](https://neon.tech) project and copy its **pooled** connection string (the
+hostname contains `-pooler`). Any PostgreSQL database also works. There is nothing to run by hand:
+`seed.py` creates the tables, 3 services, 8 providers and their service mappings.
+
+### 2. Backend
 
 ```bash
 cd backend
 python -m venv venv
-source venv/bin/activate      # Windows: venv\Scripts\activate
+source venv/bin/activate        # Windows: venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-Create `backend/.env`:
-
-```
-DATABASE_URL=postgresql://USER:PASSWORD@HOST/DBNAME?sslmode=require
-WEBHOOK_SECRET=<long random value>
-TEST_ADMIN_KEY=<another long random value>
-CORS_ORIGINS=http://localhost:3000
-```
-
-Generate the secrets with `python -c "import secrets; print(secrets.token_hex(32))"`.
+Create `backend/.env` using the variables listed below, then:
 
 ```bash
-python seed.py                # creates tables and seed data; safe to re-run
-uvicorn main:app --reload     # http://127.0.0.1:8000
+python seed.py                  # safe to re-run
+uvicorn main:app --reload       # http://127.0.0.1:8000
 ```
 
-### Frontend
+### 3. Frontend
 
-Create `frontend/.env.local`:
-
-```
-NEXT_PUBLIC_API_URL=http://127.0.0.1:8000
-```
+In a second terminal, from the repository root, create `frontend/.env.local`, then:
 
 ```bash
 cd frontend
 npm install
-npm run dev                   # http://localhost:3000
+npm run dev                     # http://localhost:3000
 ```
+
+### Environment variables
+
+| App | Variable | Purpose | Local | Production |
+|---|---|---|---|---|
+| Backend | `DATABASE_URL` | PostgreSQL connection string | Your database | Neon pooled URI |
+| Backend | `WEBHOOK_SECRET` | Signs and verifies payment webhooks (HMAC) | Random value | Random value |
+| Backend | `TEST_ADMIN_KEY` | Protects the testing panel and admin endpoints | Random value | Random value |
+| Backend | `CORS_ORIGINS` | Allowed frontend origins, comma-separated | `http://localhost:3000` | `https://prowider-parth.vercel.app` |
+| Frontend | `NEXT_PUBLIC_API_URL` | Backend base URL | `http://127.0.0.1:8000` | `https://prowider-api-parth.vercel.app` |
+
+Generate secrets with `python -c "import secrets; print(secrets.token_hex(32))"`. Never commit them
+or put them in a `NEXT_PUBLIC_` variable.
 
 ### Tests
 
 ```bash
 cd backend
-python test_distribution.py   # rules, rotation, concurrency, recovery
-python test_api.py            # endpoints, webhook security, admin protection
+python test_distribution.py     # rules, rotation, quotas, concurrency, recovery
+python test_api.py              # endpoints, webhook security, admin protection
 ```
 
-Run them only on an empty development database with no server using it. They refuse to run when
-leads exist, and clean up afterwards.
+Use a **separate, empty development database**, never the live one, with no server using it. The
+scripts refuse to run when leads exist and reset data when they finish.
 
-## Deployment (Vercel + Neon)
+## Deployment
 
-Create **two Vercel projects** from the same repository.
+Two Vercel projects are deployed from this one repository:
 
-| Project | Root directory | Environment variables |
+| Vercel project | Root directory | Variables |
 |---|---|---|
-| Backend | `backend` | `DATABASE_URL`, `WEBHOOK_SECRET`, `TEST_ADMIN_KEY`, `CORS_ORIGINS` |
-| Frontend | `frontend` | `NEXT_PUBLIC_API_URL` |
+| `prowider-api-parth` (FastAPI) | `backend` | `DATABASE_URL`, `WEBHOOK_SECRET`, `TEST_ADMIN_KEY`, `CORS_ORIGINS` |
+| `prowider-parth` (Next.js) | `frontend` | `NEXT_PUBLIC_API_URL` |
 
-1. Deploy the backend. Use Neon's **pooled** connection string. Check `/api/health`.
-2. Deploy the frontend with `NEXT_PUBLIC_API_URL` set to the backend URL. This value is fixed at
-   build time, so redeploy after changing it.
-3. Set the backend's `CORS_ORIGINS` to the frontend's production URL (comma-separate several) and
-   redeploy the backend.
+- `backend/vercel.json` runs the API in Singapore (`sin1`); keep it close to your database.
+- Tables and seed data are also created on backend startup.
+- Redeploy after changing a variable. `NEXT_PUBLIC_API_URL` is fixed when the frontend is built.
 
-`backend/vercel.json` runs the API in Singapore (`sin1`). Change it if your database is elsewhere,
-because each allocation makes several database round trips. Tables and seed data are created on
-startup. Never put `WEBHOOK_SECRET` or `TEST_ADMIN_KEY` in a `NEXT_PUBLIC_` variable.
+## API documentation
 
-## API
+Request and response bodies are JSON. Errors return `{"detail": ...}`.
 
-JSON throughout. Errors are `{"detail": "..."}`; validation errors (422) return a list in `detail`.
-
-| Method and path | Access | Purpose |
+| Method and path | Access | Description |
 |---|---|---|
 | `GET /api/health` | Public | Health check |
-| `POST /api/enquiries` | Public | Create and allocate a lead (201; 409 duplicate) |
-| `GET /api/dashboard` | Public | `search`, `service_id`, `page`, `page_size` |
-| `POST /api/subscribe` | Public | Create a `PENDING` payment (201) |
-| `POST /api/webhook/payment-success` | HMAC signature | Payment success or failure |
-| `GET /api/admin/overview` | `X-Admin-Key` | Quotas, pending leads, failures, payments, events |
-| `POST /api/admin/providers/{id}/toggle-active` | `X-Admin-Key` | Activate or deactivate |
-| `POST /api/admin/retry-pending-leads` | `X-Admin-Key` | Retry pending allocations |
-| `POST /api/admin/retry-notifications` | `X-Admin-Key` | Retry failed notifications |
-| `POST /api/admin/simulate-webhook` | `X-Admin-Key` | `success`, `failed`, `duplicate`, `invalid_signature` |
-| `POST /api/admin/reset-demo` | `X-Admin-Key` | Delete leads and payments, restore providers |
+| `POST /api/enquiries` | Public | Save and allocate a lead. `201`, `409` duplicate, `422` invalid |
+| `GET /api/dashboard` | Public | Query: `search`, `service_id`, `page`, `page_size` (max 100) |
+| `POST /api/subscribe` | Public | Create a `PENDING` payment |
+| `POST /api/webhook/payment-success` | Signature | Payment success or failure |
+| `GET /api/admin/overview` | Admin | Quotas, pending leads, failed notifications, payments, events |
+| `POST /api/admin/providers/{id}/toggle-active` | Admin | Activate or deactivate a provider |
+| `POST /api/admin/retry-pending-leads` | Admin | Retry pending allocations |
+| `POST /api/admin/retry-notifications` | Admin | Retry failed notifications |
+| `POST /api/admin/simulate-webhook` | Admin | `success`, `failed`, `duplicate`, `invalid_signature` |
+| `POST /api/admin/reset-demo` | Admin | Clear leads and payments, restore providers |
 
-### Create an enquiry
+Admin endpoints require the header `X-Admin-Key`.
+
+**Create an enquiry**
 
 ```http
 POST /api/enquiries
-{"customer_name": "Asha Verma", "mobile_number": "9999999999", "city": "Mumbai",
+{"customer_name": "Test User", "mobile_number": "9999999999", "city": "Mumbai",
  "service_id": 1, "description": "Need an installation"}
 ```
 
-```json
-{"lead_id": 1, "status": "ALLOCATED", "pending_reason": null,
- "providers": [{"id": 1, "name": "Provider 1", "notification_status": "SENT"},
-               {"id": 2, "name": "Provider 2", "notification_status": "SENT"},
-               {"id": 3, "name": "Provider 3", "notification_status": "SENT"}]}
-```
+The `201` response repeats the lead and adds `lead_id`, `created_at`, `status` (`ALLOCATED` or
+`PENDING_ALLOCATION`), `pending_reason` and `providers[]` with each notification status.
 
-(The response also repeats the submitted fields and `created_at`.)
-`simulate_email_failure` is honoured only when a valid `X-Admin-Key` is sent.
-
-### Dashboard
-
-`GET /api/dashboard?service_id=1&search=asha&page=1&page_size=3` returns `providers[]` (quota
-fields, `services`, `total_leads`, `leads[]`, `pagination`), `pending_leads_count` and
-`failed_notifications_count`.
-
-### Subscribe and confirm
+**Subscribe, then confirm by webhook**
 
 ```http
 POST /api/subscribe
 {"provider_id": 1}
--> {"payment_id": 1, "provider_id": 1, "amount": 999, "status": "PENDING"}
+
+→ {"payment_id": 1, "provider_id": 1, "amount": 999, "status": "PENDING"}
 ```
 
 ```http
 POST /api/webhook/payment-success
-X-Webhook-Signature: <hex HMAC-SHA256 of the exact raw body, keyed with WEBHOOK_SECRET>
+X-Webhook-Signature: <hex HMAC-SHA256 of the raw body, keyed with WEBHOOK_SECRET>
 
 {"event_id": "evt_123", "payment_id": 1, "event_type": "payment.succeeded"}
 ```
 
-`event_type` is `payment.succeeded` or `payment.failed`; one endpoint handles both.
+This one endpoint accepts both `payment.succeeded` and `payment.failed`.
 
 ## Database design
 
-| Table | Purpose | Key constraints |
+| Table | Holds | Key constraints |
 |---|---|---|
-| `services` | The three services | unique `name` |
-| `providers` | Quota, usage, active and subscription state | unique `name`; `CHECK 0 <= used_quota <= monthly_quota` |
-| `provider_services` | Which services a provider offers | unique `(provider_id, service_id)` |
-| `rotation_state` | Next pool position per service | one row per service |
-| `leads` | Enquiries and allocation status | **unique `(mobile_number, service_id)`** |
-| `lead_assignments` | Lead-to-provider links | **unique `(lead_id, provider_id)`** |
-| `notifications` | Delivery status per assignment | unique `assignment_id` |
-| `payments` | Subscription payments | status check |
-| `payment_events` | Webhook history | **unique `event_id`** |
+| `services` | The 3 services | Unique `name` |
+| `providers` | Quota, usage, active and subscription state | Unique `name`; `CHECK` 0 ≤ `used_quota` ≤ `monthly_quota` |
+| `provider_services` | Services each provider offers | Unique `(provider_id, service_id)` |
+| `rotation_state` | Next rotation position per service | One row per service |
+| `leads` | Enquiries, status, pending reason | **Unique `(mobile_number, service_id)`** |
+| `lead_assignments` | Lead-to-provider links | **Unique `(lead_id, provider_id)`** |
+| `notifications` | Delivery status and attempts | Unique `assignment_id` |
+| `payments` | Subscription payments | Status `CHECK` |
+| `payment_events` | Webhook history | **Unique `event_id`** |
 
-Because rotation lives in `rotation_state`, it continues correctly after a restart.
+All state, including rotation, lives in PostgreSQL, so it survives restarts.
 
 ## Lead distribution
 
-| Service | Always receives | Rotation pool | Picked from pool |
+| Service | Mandatory | Rotation pool | Taken from pool |
 |---|---|---|---|
 | 1 | Provider 1 | 2, 3, 4 | 2 |
 | 2 | Provider 5 | 6, 7, 8 | 2 |
 | 3 | Providers 1 and 4 | 2, 3, 5, 6, 7, 8 | 1 |
 
-Rotation is round-robin per service and skips inactive or full providers. If a mandatory provider
-is inactive or full, or the pool cannot fill every slot, nothing is assigned: the lead is saved as
-`PENDING_ALLOCATION` with a reason, and can be retried from the testing panel.
+- **Fairness:** round-robin per service, skipping inactive or full providers.
+- **Pending allocation:** if a mandatory provider is inactive or full, or the pool cannot fill
+  every slot, nothing is assigned. The lead is saved with the reason and can be retried.
+- **Monthly quota:** 10 leads per provider per UTC month. A successful payment restarts the count.
 
-**Monthly quota.** Usage is the provider's assignments in the current UTC month, counted from their
-latest successful payment if that is later. `used_quota` is refreshed from this under row locks.
+## Concurrency and recovery
 
-## Concurrency
+Each enquiry is saved and allocated in **one database transaction**:
 
-Each enquiry is inserted and allocated in **one transaction**:
+1. Insert the lead. The unique constraint rejects duplicates, including simultaneous ones.
+2. Lock the service's rotation row (`SELECT ... FOR UPDATE`).
+3. Lock the candidate provider rows in ascending ID order, which prevents deadlocks.
+4. Check eligibility, create three assignments, update quotas and rotation, and commit.
 
-1. Insert the lead. The unique constraint rejects duplicates, even simultaneous ones.
-2. Lock the service's `rotation_state` row (`SELECT ... FOR UPDATE`).
-3. Lock the candidate provider rows in ascending ID order, which prevents deadlocks between services.
-4. Check eligibility, create exactly three assignments, update quotas and rotation, then commit.
+Any failure rolls back everything, so there are no partial allocations.
 
-A failure rolls back the whole transaction, so there are no partial allocations.
-
-**Notification recovery.** Email delivery is **simulated**. Notifications are recorded after the
-allocation commits, so a failure never loses a lead. Retry updates failed rows, and creates rows
-missing after a crash, without adding assignments.
+**Notification failures:** email delivery is **simulated**. Notifications are recorded after the
+allocation commits, so a failure never loses a lead. Retrying updates the notification and creates
+no new assignment. It also repairs assignments whose notification was never recorded.
 
 ## Webhook security and duplicate prevention
 
-- The signature is HMAC-SHA256 over the raw body, compared in constant time. Missing or wrong
-  signatures get 401 before the body is parsed.
-- `payment_events.event_id` is unique, so a repeated event is ignored, including after a restart.
-- The payment and provider rows are locked while an event is applied.
+- HMAC-SHA256 over the raw body, compared in constant time. A missing or wrong signature gets `401`.
+- A unique `event_id` means a repeated event is ignored, so quota is not reset twice.
+- Payment and provider rows are locked while an event is applied.
 - A payment that already succeeded cannot reset quota again, even with a new `event_id`.
-- A subscription activates only through a signed webhook, never from a frontend message.
-- The testing panel signs events on the server, so the secret never reaches the browser.
+- Subscriptions activate only through a signed webhook. The testing panel signs on the server, so
+  the secret never reaches the browser.
+- Validly signed events are kept as history; duplicates and invalid signatures are not stored.
 
-## Assumptions and limits
+## Assumptions and limitations
 
-- Section 5 of the brief says customers submit "without selecting any Service", but also requires
-  a Service Type field. This is read as **"without logging in"**.
-- No login system: the brief asks for a common dashboard and describes provider login as future
-  work. The dashboard is therefore public and shows customer contact details, which is suitable
-  only for test data.
+- Section 5 of the brief says customers submit "without selecting any Service", yet requires a
+  Service Type field. This is read as **"without logging in"**.
+- There is no login: the brief asks for a common dashboard and describes provider login as future
+  work.
